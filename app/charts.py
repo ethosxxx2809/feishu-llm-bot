@@ -61,7 +61,7 @@ def _loads_loose(raw: str):
         pass
     s = str(raw).strip()
     s = s.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
-    s = re.sub(r",\s*([}\])", r"\1", s)
+    s = re.sub(r",\s*([}\]}\)]", r"\1", s)
     s = re.sub(r"'([^'\n]{1,40})'", r'"\1"', s)
     try:
         return json.loads(s)
