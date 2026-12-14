@@ -428,3 +428,429 @@ class _Completions:
                     log.info("已注入推理要求")
         except Exception as exc:
             log.warning("推理要求注入失败（不影响回答）: %s", exc)
+
+        def _do_stream(cli, body: dict, chat_id, prof: dict):
+            """流式调用：边收边把片段刷到进度卡，返回结构与非流式一致。
+
+            读流放到后台线程 + 队列，主循环每 0.4 秒看一眼中断信号。
+            这样思考型模型首字前几十秒没有 chunk 的时候也能被打断。
+            """
+            import queue as _q
+            import threading as _th
+            import time as _t
+
+            from . import progress
+
+            try:
+                stream = cli.chat.completions.create(
+                    **body, stream=True, stream_options={"include_usage": True}
+                )
+            except Exception:
+                stream = cli.chat.completions.create(**body, stream=True)
+
+            t0, first_at = _t.time(), None
+            acc, usage, last, chunks = [], None, 0.0, 0
+            q: "_q.Queue" = _q.Queue(maxsize=256)
+
+            def _pump():
+                try:
+                    for c in stream:
+                        q.put(("chunk", c))
+                    q.put(("end", None))
+                except Exception as e:  # 读流异常交回主循环抛
+                    q.put(("err", e))
+
+            _th.Thread(target=_pump, daemon=True, name="stream-pump").start()
+            while True:
+                if chat_id and ctl.stopped(chat_id):
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
+                    log.info("回答被打断：%d 块 / %d 字 / %.1fs", chunks, len(acc), _t.time() - t0)
+                    raise ctl.Interrupted()
+                try:
+                    kind, obj = q.get(timeout=0.4)
+                except _q.Empty:
+                    continue
+                if kind == "end":
+                    break
+                if kind == "err":
+                    raise obj
+                ch = obj
+                u = getattr(ch, "usage", None)
+                if u:
+                    usage = u
+                choices = getattr(ch, "choices", None) or []
+                if not choices:
+                    continue
+                delta = getattr(choices[0], "delta", None)
+                piece = getattr(delta, "content", None) if delta else None
+                if piece:
+                    acc.append(piece)
+                    chunks += 1
+                    now = _t.time()
+                    if first_at is None:
+                        first_at = now
+                        log.info("流式首字 %.2fs（%s）", first_at - t0, prof.get("id"))
+                    if now - last > 0.35:
+                        last = now
+                        progress.update_stream(chat_id, "".join(acc))
+            text = "".join(acc)
+            if not text.strip():
+                raise RuntimeError("流式返回空内容")
+            log.info("流式完成：%d 块 / %d 字 / %.1fs", chunks, len(text), _t.time() - t0)
+            return _fake_resp(text, usage, body.get("model"))
+
+        def _call(prof: dict, body: dict, tmo: int):
+            p_base = prof.get("base_url") or llm.get("base_url")
+            p_keys = [k for k in (prof.get("api_keys") or []) if k] or [llm.get("api_key")]
+            p_headers = tuple(sorted((prof.get("extra_headers") or {}).items()))
+            p_direct = bool(prof.get("direct"))
+            p_noauth = bool(prof.get("no_auth"))
+            p_retries = 0 if prof.get("tier") == "free" else 2
+            err = None
+            for i, key in enumerate(p_keys):
+                try:
+                    cli = _client_for(p_base, key, tmo, p_headers, p_direct, p_noauth, p_retries)
+                    if prof.get("stream", True):
+                        try:
+                            resp = _do_stream(cli, body, getattr(_CTX, "chat_id", None), prof)
+                        except Exception as se:
+                            if isinstance(se, ctl.Interrupted):
+                                raise
+                            # 思考型/不支持流式的端点（kimi 就是）自动回退，不影响可用性
+                            log.warning("流式失败，回退非流式（%s）: %s", prof.get("id"), se)
+                            resp = cli.chat.completions.create(**body)
+                    else:
+                        cid0 = getattr(_CTX, "chat_id", None)
+                        if cid0 and ctl.stopped(cid0):
+                            raise ctl.Interrupted()
+                        resp = cli.chat.completions.create(**body)
+                    try:
+                        text = (resp.choices[0].message.content or "") if resp.choices else ""
+                    except Exception:
+                        text = ""
+                    if not str(text).strip():
+                        # 思考型模型常见：reasoning 把 token 预算吃光，正文为空
+                        raise RuntimeError("模型返回空内容（多半是思考把输出额度用完了）")
+                    try:
+                        u = getattr(resp, "usage", None)
+                        store.add_usage(
+                            getattr(_CTX, "chat_id", None) or "-",
+                            str(getattr(resp, "model", None) or body.get("model") or "-"),
+                            int(getattr(u, "prompt_tokens", 0) or 0),
+                            int(getattr(u, "completion_tokens", 0) or 0),
+                        )
+                    except Exception:
+                        pass  # 记账失败不影响回答
+                    return resp
+                except Exception as exc:  # 主 key 失败换备用
+                    err = exc
+                    log.warning("模型调用失败（key %d/%d）: %s", i + 1, len(p_keys), exc)
+                    if i + 1 < len(p_keys):
+                        continue
+                    raise
+            raise err  # pragma: no cover
+
+        def _collab():
+            """多模型协同：3 个模型并行作答，当前档案做主持人汇总。"""
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+
+            q = _last_user(payload)
+            pm = _profile_map()
+            picked, seen = [profile], {profile.get("id")}
+            for pid in ("deepseek", "kimi", "kilo", "ginka"):
+                if len(picked) >= 3:
+                    break
+                p = pm.get(pid)
+                if p and p.get("id") not in seen and not p.get("bare"):
+                    picked.append(p)
+                    seen.add(p.get("id"))
+            try:
+                from . import progress as _pg
+
+                if chat_id:
+                    _pg.update_stream(chat_id, f"🧩 多模型协同：{len(picked)} 个模型并行作答中…")
+            except Exception:
+                pass
+
+            answers = []
+            with ThreadPoolExecutor(max_workers=max(1, len(picked))) as ex:
+                futs = {}
+                for p in picked:
+                    pp = dict(p)
+                    pp["stream"] = False  # 并行不能同时刷同一张卡
+                    body_p = copy.deepcopy(payload)
+                    body_p["model"] = p.get("model") or body_p.get("model")  # 各档用自己的模型名
+                    body_p["max_tokens"] = min(int(p.get("max_output_tokens") or 800), 800)
+                    if p.get("temperature") is not None:
+                        body_p["temperature"] = float(p["temperature"])
+                    else:
+                        body_p.pop("temperature", None)  # kimi 只认 temperature=1
+                    if "temperature" in p:
+                        body_p["temperature"] = float(p["temperature"])
+                    else:
+                        body_p.pop("temperature", None)  # 有些模型只认默认温度（kimi-k3 只允许 1）
+                    tmo_p = min(int(p.get("timeout") or timeout or 60), 25)  # 单个模型最多 25 秒
+                    futs[ex.submit(_call, pp, body_p, tmo_p)] = p
+                try:
+                    for f in as_completed(futs, timeout=22):  # 总等待封顶 22 秒，到点用已有的
+                        if ctl.stopped(getattr(_CTX, "chat_id", None) or ""):
+                            raise ctl.Interrupted()
+                        p = futs[f]
+                        try:
+                            r = f.result()
+                            txt = (r.choices[0].message.content or "").strip() if r.choices else ""
+                            if txt:
+                                answers.append((p.get("label") or p.get("id") or "模型", txt))
+                                log.info("多模型协同：%s 完成 %d 字", p.get("id"), len(txt))
+                                try:
+                                    from . import progress as _pg2
+
+                                    if chat_id:
+                                        _pg2.update_stream(
+                                            chat_id,
+                                            f"🧩 已收到 {len(answers)}/{len(picked)} 份，等剩下的…",
+                                        )
+                                except Exception:
+                                    pass
+                        except Exception as exc:
+                            log.warning("多模型协同：%s 失败 %s", p.get("id"), exc)
+                except Exception as exc:
+                    log.warning("多模型协同：等待部分模型超时 %s", exc)
+
+            if not answers:
+                raise RuntimeError("参与思考的模型都没有返回内容")
+            used = [n for n, _t in answers]
+            all_labels = [p.get("label") or p.get("id") or "模型" for p in picked]
+            miss = [n for n in all_labels if n not in used]
+            tag = " · ".join(used)
+            if miss:
+                tag += "（" + "、".join(miss) + " 未响应）"
+            prefix = f"🧩 协同模型：{tag}\n\n"
+            if len(answers) < 2:
+                only = answers[0]
+                log.warning("多模型协同失败：只有 %s 响应", only[0])
+                return _fake_resp(
+                    f"⚠️ 协同失败：只有 {only[0]} 响应"
+                    + (f"（{'、'.join(miss)} 未响应）" if miss else "")
+                    + "。这不是多模型汇总，下面是它单独的回答：\n\n"
+                    + _clean_answer(only[1]),
+                    None,
+                    payload.get("model"),
+                )
+
+            try:
+                from . import progress as _pg
+
+                if chat_id:
+                    _pg.update_stream(chat_id, f"🧩 {len(answers)} 份回答已到，正在综合…")
+            except Exception:
+                pass
+
+            merge = {
+                "model": profile.get("model"),
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "下面是多个模型对同一问题的回答。综合成一份最终答案：保留正确和有用的部分，"
+                            "去掉重复、错误和空话；有分歧时直接给出你判断更可靠的说法并说明依据。"
+                            "不要出现“模型A”“第一种回答”这类说法，直接给结论。保留 markdown，适合时用表格。"
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": "问题：" + q + "\n\n" + "\n\n".join(
+                            f"--- 回答{i + 1} ---\n{t}" for i, (_n, t) in enumerate(answers)
+                        ),
+                    },
+                ],
+                "max_tokens": min(int(payload.get("max_tokens") or 2048), 1800),
+            }
+            mp = dict(profile)
+            mp["stream"] = False
+            r = _call(mp, merge, timeout)
+            if r.choices:
+                r.choices[0].message.content = prefix + _clean_answer(r.choices[0].message.content or "")
+            return r
+
+        collab_note = ""
+        if mode == "collab" and not bare:
+            try:
+                return _collab()
+            except Exception as exc:
+                collab_note = "⚠️ 多模型协同失败：参与模型都没有响应，以下是单模型回答。\n\n"
+                log.warning("多模型协同失败，回退单模型: %s", exc)
+
+        try:
+            resp = _call(profile, payload, timeout)
+        except Exception as primary:
+            # 免费池失败：不让你干等，自动用付费主模型顶上，并在开头说明
+            if profile.get("tier") == "free":
+                fb = _profile_map().get(_FALLBACK_ID)
+                if fb and fb.get("id") != profile.get("id"):
+                    log.warning("免费池 %s 失败，自动降级到 %s：%s", profile.get("id"), fb.get("id"), primary)
+                    fb_body = dict(payload)
+                    fb_body["model"] = fb.get("model")
+                    if "temperature" in fb:
+                        fb_body["temperature"] = float(fb["temperature"])
+                    else:
+                        fb_body.pop("temperature", None)
+                    if "max_output_tokens" in fb:
+                        fb_body["max_tokens"] = int(fb["max_output_tokens"])
+                    # 降级也要有上限：免费池 14 秒 + 备用 90 秒 = 用户等两分钟，太离谱
+                    fb_to = min(int(fb.get("timeout") or llm.get("timeout", 90)), 45)
+                    resp = _call(fb, fb_body, fb_to)
+                    try:
+                        resp.choices[0].message.content = (
+                            f"（🆓 免费池这次没接上，已自动用 {fb.get('label') or fb.get('id')} 回答）\n"
+                            + _clean_answer(resp.choices[0].message.content or "")
+                        )
+                    except Exception:
+                        pass
+                    return resp
+            # 不要把原始堆栈/接口地址甩到聊天里，日志里留全量
+            raise RuntimeError(f"模型暂时不可用（{type(primary).__name__}），稍等再试；详情看日志。") from primary
+
+        # 模型自己要求联网：补搜一次再答
+        try:
+            body_text = (resp.choices[0].message.content or "") if resp.choices else ""
+            marker = "[NEED_SEARCH]"
+            stripped = body_text.lstrip()
+            if search_on and not searched and stripped.startswith(marker):
+                rest = stripped[len(marker):].strip()
+                kw = (rest.splitlines()[0] if rest else "").strip()[:60]
+                if kw:
+                    log.info("模型要求联网：%s", kw)
+                    results = search.search(
+                        kw,
+                        int(feats.get("search_max_results", 5)),
+                        feats.get("search_provider"),
+                    )
+                    ctx = search.format_for_prompt(results)
+                    if ctx:
+                        base_msgs = [
+                            m for m in (payload.get("messages") or [])
+                            if not (m.get("role") == "system" and "NEED_SEARCH" in str(m.get("content")))
+                        ]
+                        payload["messages"] = [{"role": "system", "content": ctx}] + base_msgs
+                        resp = _call(profile, payload, timeout)
+                        try:
+                            resp.choices[0].message.content = re.sub(
+                                r"^\s*\[NEED_SEARCH\][^\n]*\n?", "", resp.choices[0].message.content or ""
+                            )
+                        except Exception:
+                            pass
+                        log.info("模型自判补搜完成：%d 条结果", len(results))
+        except Exception as exc:
+            log.warning("模型自判补搜失败，按原回答继续: %s", exc)
+
+        try:
+            if resp.choices:
+                resp.choices[0].message.content = _clean_answer(resp.choices[0].message.content or "")
+        except Exception:
+            pass
+
+        # 自动纠错：规则明确判定为坏回答时重答一次；正常回答零额外开销
+        corrected = False
+        try:
+            if not bare and mode != "fast" and resp.choices:
+                from . import guard
+
+                cur = resp.choices[0].message.content or ""
+                bad, why = guard.check(cur, _last_user(payload))
+                if bad:
+                    log.info("回答自检命中 %s（%s），自动重答一次", bad, why)
+                    retry_payload = copy.deepcopy(payload)
+                    msgs_r = [
+                        m for m in (retry_payload.get("messages") or [])
+                        if "NEED_SEARCH" not in str(m.get("content"))
+                    ]
+                    note = {
+                        "role": "system",
+                        "content": f"（自检：上一条回答{why}，请重新完整作答，不要提这次重试。）",
+                    }
+                    if msgs_r and msgs_r[0].get("role") == "system":
+                        retry_payload["messages"] = msgs_r[:1] + [note] + msgs_r[1:]
+                    else:
+                        retry_payload["messages"] = [note] + msgs_r
+                    prof_r = dict(profile)
+                    prof_r["stream"] = False  # 重试不刷进度卡，避免文字来回闪
+                    resp_r = _call(prof_r, retry_payload, timeout)
+                    if resp_r.choices:
+                        resp_r.choices[0].message.content = _clean_answer(
+                            resp_r.choices[0].message.content or ""
+                        )
+                        bad2, _ = guard.check(
+                            resp_r.choices[0].message.content or "", _last_user(payload)
+                        )
+                        if bad2:
+                            log.warning("重答后仍不合格（%s），保留重答结果", bad2)
+                        else:
+                            log.info("重答合格，已采用")
+                    resp = resp_r
+                    corrected = True
+        except Exception as exc:
+            log.warning("自动纠错失败，保留原回答: %s", exc)
+
+        # 复杂题二次自查：只查事实、计算、逻辑矛盾；没问题一字不改
+        try:
+            q_now = _last_user(payload)
+            if (
+                not bare
+                and mode not in ("fast", "think")
+                and not corrected
+                and resp.choices
+                and feats.get("self_check", True)
+                and _should_self_check(q_now)
+            ):
+                cur = resp.choices[0].message.content or ""
+                chk = copy.deepcopy(payload)
+                chk["messages"] = [
+                    {
+                        "role": "system",
+                        "content": (
+                            "你是校对员，只找实质错误：事实错误、计算错误、前后矛盾、漏掉关键前提。"
+                            "不改风格、不补充无关内容、不评价语气。"
+                            "没有实质错误就只输出一行：[OK]；"
+                            "有错误就输出 [FIXED] 再给完整修正版，未出错的部分原文保留。"
+                        ),
+                    },
+                    {"role": "user", "content": f"问题：{q_now}\n\n待校对回答：\n{cur}"},
+                ]
+                prof_c = dict(profile)
+                prof_c["stream"] = False  # 复查不刷卡，避免文字来回跳
+                r_c = _call(prof_c, chk, min(int(timeout or 60), 60))
+                out = (r_c.choices[0].message.content or "").strip() if r_c.choices else ""
+                head = out[:40]
+                if "[FIXED]" in head:
+                    fixed = _clean_answer(out.split("[FIXED]", 1)[1].strip())
+                    if fixed and len(fixed) >= max(40, int(len(cur) * 0.5)):
+                        resp.choices[0].message.content = fixed
+                        log.info("复杂题自查：发现错误，已替换修正版（%d→%d 字）", len(cur), len(fixed))
+                    else:
+                        log.warning("自查修正版过短或为空，保留原答案")
+                elif "[OK]" in head:
+                    log.info("复杂题自查：未发现实质错误")
+                else:
+                    log.warning("自查输出格式不符，保留原答案")
+        except Exception as exc:
+            log.warning("复杂题自查失败，保留原回答: %s", exc)
+        if collab_note and resp.choices:
+            try:
+                resp.choices[0].message.content = collab_note + (resp.choices[0].message.content or "")
+            except Exception:
+                pass
+        return resp
+
+
+class Router:
+    """鸭子类型的 OpenAI 客户端外壳。"""
+
+    def __init__(self):
+        self.chat = type("Chat", (), {"completions": _Completions()})()
+
+
+router = Router()
