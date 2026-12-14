@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="498" viewBox="0 0 480 498" font-family="PingFang SC, Noto Sans CJK SC, Noto Color Emoji, Microsoft YaHei, sans-serif">
+  <rect width="480" height="498" fill="#F2F3F5"/>
+
+  <path d="M28,18 H452 A10,10 0 0 1 462,28 V480 H18 V28 A10,10 0 0 1 28,18 Z" fill="#FFFFFF"/>
+
+  <path d="M28,18 H452 A10,10 0 0 1 462,28 V66 H18 V28 A10,10 0 0 1 28,18 Z" fill="#00D6B9"/>
+  <text x="36" y="48" font-size="16" font-weight="600" fill="#FFFFFF">🐟 肥鱼机器人 · 控制台</text>
+
+  <text x="36" y="96" font-size="12" fill="#8F959E">当前模型</text>
+  <text x="36" y="116" font-size="14" font-weight="500" fill="#1F2329">DeepSeek</text>
+
+  <text x="248" y="96" font-size="12" fill="#8F959E">联网搜索</text>
+  <text x="248" y="116" font-size="14" font-weight="500" fill="#1F2329">关闭</text>
+
+  <text x="36" y="148" font-size="12" fill="#8F959E">运行模式</text>
+  <text x="36" y="168" font-size="14" font-weight="500" fill="#1F2329">关闭</text>
+
+  <line x1="36" y1="196" x2="444" y2="196" stroke="#EFF0F1" stroke-width="1"/>
+
+  <text x="36" y="226" font-size="14" font-weight="600" fill="#1F2329">运行模式</text>
+
+  <rect x="36" y="240" width="76" height="30" rx="6" fill="#FFFFFF" stroke="#DEE0E3"/>
+  <text x="74" y="260" font-size="14" fill="#1F2329" text-anchor="middle">🧠 思考</text>
+
+  <rect x="120" y="240" width="76" height="30" rx="6" fill="#FFFFFF" stroke="#DEE0E3"/>
+  <text x="158" y="260" font-size="14" fill="#1F2329" text-anchor="middle">🧩 协同</text>
+
+  <rect x="204" y="240" width="76" height="30" rx="6" fill="#FFFFFF" stroke="#DEE0E3"/>
+  <text x="242" y="260" font-size="14" fill="#1F2329" text-anchor="middle">⚡ 速度</text>
+
+  <rect x="288" y="240" width="70" height="30" rx="6" fill="#3370FF"/>
+  <text x="323" y="260" font-size="14" fill="#FFFFFF" text-anchor="middle">● 关闭</text>
+
+  <text x="36" y="302" font-size="14" font-weight="600" fill="#1F2329">切换模型</text>
+
+  <rect x="36" y="316" width="118" height="30" rx="6" fill="#3370FF"/>
+  <text x="95" y="336" font-size="14" fill="#FFFFFF" text-anchor="middle">● DeepSeek</text>
+
+  <rect x="162" y="316" width="62" height="30" rx="6" fill="#FFFFFF" stroke="#DEE0E3"/>
+  <text x="193" y="336" font-size="14" fill="#1F2329" text-anchor="middle">Kimi</text>
+
+  <rect x="232" y="316" width="94" height="30" rx="6" fill="#FFFFFF" stroke="#DEE0E3"/>
+  <text x="256" y="336" font-size="13" text-anchor="middle" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji">🆓</text>
+  <text x="288" y="336" font-size="14" fill="#1F2329" text-anchor="middle">免费池</text>
+
+  <text x="36" y="378" font-size="14" font-weight="600" fill="#1F2329">联网搜索</text>
+
+  <rect x="36" y="392" width="46" height="30" rx="6" fill="#FFFFFF" stroke="#DEE0E3"/>
+  <text x="59" y="412" font-size="14" fill="#1F2329" text-anchor="middle">开</text>
+
+  <rect x="90" y="392" width="58" height="30" rx="6" fill="#3370FF"/>
+  <text x="119" y="412" font-size="14" fill="#FFFFFF" text-anchor="middle">● 关</text>
+
+  <text x="36" y="444" font-size="12" fill="#8F959E">改动即时生效，只影响本会话。也可以用 /model、/mode、/search</text>
+  <text x="36" y="462" font-size="12" fill="#8F959E">打字操作。</text>
+</svg>

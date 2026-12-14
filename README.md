@@ -20,6 +20,10 @@
 - 几十上百人同时用的：单进程，没做多租户，也没做过并发压测
 - 完全不想碰命令行的
 
+<p align="center">
+  <img src="docs/chat.svg" width="330" alt="在飞书里让它写文档并导出 Word">
+</p>
+
 ## 跑在哪
 
 | 部署位置 | 情况 |
@@ -56,6 +60,10 @@
 - 「搜一下最近的 XX 政策，给我链接」
 - 「/panel」——打开控制台卡片，点按钮切模型、切档位、开关联网
 - 「停」——正在生成时随时打断
+
+<p align="center">
+  <img src="docs/panel.svg" width="330" alt="控制台卡片：切模型、切档位、开关联网">
+</p>
 
 ---
 
@@ -167,6 +175,7 @@ feishu-llm-bot/
 ├── config.example.json     # 配置模板（完整字段）
 ├── configs/                # 各厂商配置样例
 ├── app/                    # 扩展能力包
+├── docs/                   # README 用的界面图（SVG）
 ├── deploy/
 │   ├── supervisord.feishu-bot.v12.conf
 │   ├── supervisord.feishu-lite.conf

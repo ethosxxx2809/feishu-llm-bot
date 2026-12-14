@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="304" viewBox="0 0 480 304" font-family="PingFang SC, Noto Sans CJK SC, Noto Color Emoji, Microsoft YaHei, sans-serif">
+  <rect width="480" height="304" fill="#F2F3F5"/>
+
+  <text x="240" y="38" font-size="12" fill="#8F959E" text-anchor="middle">今天 14:32</text>
+
+  <rect x="150" y="56" width="312" height="46" rx="10" fill="#3370FF"/>
+  <text x="170" y="85" font-size="15" fill="#FFFFFF">帮我写个季度总结，导出成 Word</text>
+
+  <circle cx="32" cy="126" r="15" fill="#00D6B9"/>
+  <text x="32" y="132" font-size="15" text-anchor="middle">🐟</text>
+
+  <rect x="56" y="112" width="406" height="172" rx="10" fill="#FFFFFF"/>
+
+  <text x="72" y="136" font-size="11" fill="#8F959E">DeepSeek · 已联网 · 用时 12s</text>
+
+  <text x="72" y="162" font-size="14" fill="#1F2329">已生成《Q4 工作总结》，分目标回顾、关键进展、下季度</text>
+  <text x="72" y="184" font-size="14" fill="#1F2329">计划三部分，约 1200 字。</text>
+
+  <rect x="72" y="202" width="374" height="66" rx="8" fill="#FAFAFA" stroke="#EFF0F1"/>
+  <text x="90" y="242" font-size="19">📄</text>
+  <text x="120" y="230" font-size="13" fill="#1F2329">Q4工作总结.docx</text>
+  <text x="120" y="248" font-size="11" fill="#8F959E">28 KB</text>
+  <text x="428" y="242" font-size="13" fill="#3370FF" text-anchor="end">下载</text>
+</svg>
