@@ -1,0 +1,17 @@
+{
+  "feishu": {
+    "app_id": "cli_xxxxxxxxxxxxxxxx",
+    "app_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "llm": {
+    "provider": "kimi",
+    "base_url": "https://api.moonshot.cn/v1",
+    "api_key": "sk-在此填入 Kimi(Moonshot) 密钥",
+    "model": "moonshot-v1-8k",
+    "system_prompt": "你是 Kimi，由月之暗面开发的人工智能助手，请简洁准确地回答。",
+    "max_history_rounds": 10,
+    "max_output_tokens": 2048,
+    "temperature": 0.3,
+    "timeout": 90
+  }
+}

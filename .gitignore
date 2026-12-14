@@ -1,0 +1,22 @@
+# 真实配置与密钥
+config.json
+config_lite.json
+configs/config.local*.json
+
+# 日志（含聊天内容）
+bot.log
+bot_lite.log
+*.log
+
+# 运行数据
+data/
+backups/
+releases/
+
+# 内部交接文档
+HANDOFF.md
+
+# Python
+__pycache__/
+*.pyc
+.learnings/
