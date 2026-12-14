@@ -88,6 +88,13 @@ cmd_start() {
   "$VENV_PY" -m pip install -q --upgrade pip
   "$VENV_PY" -m pip install -q -r requirements.txt
 
+  # 3.5 扩展接入（链接直读 + 运行时自检）
+  # 仓库里的 router.py 是原版内核，这两项能力靠补丁脚本接进去；幂等，接过的会跳过
+  if [ -f scripts/apply_extensions.py ]; then
+    say "接入扩展（链接直读 / 运行时自检）..."
+    "$VENV_PY" scripts/apply_extensions.py || die "扩展接入失败，把上面几行报错发我"
+  fi
+
   # 4. 配置
   if [ ! -f config.json ]; then
     say ""

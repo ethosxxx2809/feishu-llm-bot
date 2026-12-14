@@ -57,7 +57,9 @@
     "memory": true,
     "self_check": true,
     "vision": true,
-    "sheets": true
+    "sheets": true,
+    "webfetch": true,
+    "webfetch_max_chars": 6000
   },
 
   "search": {
