@@ -97,7 +97,9 @@
         ├── app/ctl.py         打断信号
         ├── app/convs.py       多对话（飞书群 = 对话）
         ├── app/topic.py       话题切换清理
-        └── app/housekeeper.py 内存管家
+        ├── app/housekeeper.py 内存管家
+        ├── app/webfetch.py    链接直读（抓网页正文）
+        └── app/health.py      运行时自检
 ```
 
 **为什么这么拆**：飞书机器人的事故大多来自"越改越不敢动"。内核保持薄，扩展层可以整块禁用——`main.py` 起不来时直接 `python3 bot.py` 仍然是一个能用的最简机器人。
@@ -160,6 +162,33 @@
 - `housekeeper.py` 定期回收闲置会话（默认 24 小时）、限制单会话总量，防止长跑进程内存膨胀
 - 长期记忆存 SQLite，进程重启不丢
 
+### 3.9 链接直读
+
+发一个网址过来，它直接打开页面抓正文，再基于正文回答，不是把网址丢给搜索引擎猜。
+
+- 一条消息最多读 3 个链接，单页正文上限 6000 字（`features.webfetch_max_chars` 可调）
+- 正文提取按 `<article>` → `<main>` → 公众号 `#js_content` 的优先级找容器，尽量避开导航栏噪声
+- 抓不到会分三种说法：不是网页 / 要求登录或人机验证 / 抽不出正文（纯图片或前端渲染）
+- 纯链接消息不再触发联网检索，避免几条无关摘要把刚抓到的正文盖掉
+- 失败自动重试一次（超时缩到 5 秒），失败原因写进日志：`链接直读失败：<url> → <原因>`
+- `features.webfetch: false` 可整体关掉
+
+GitHub 仓库页、文档站、博客、公众号文章都能读。需要登录的页面和纯 JS 渲染的 SPA 抓不到，这时它直接说打不开，不编内容。
+
+### 3.10 运行时自检
+
+在飞书里问「你现在什么状态」「你会什么」「你缺什么」「你是什么模型」，回一份实测报告，不是念配置：
+
+- 进程 pid、启动多久、占多少内存
+- 当前档位和模型（显示名，不是内部 id）
+- 六项开关的实际状态：联网 / 本会话联网 / 链接直读 / 记忆 / 复杂题自查 / 多模型协同
+- 记忆上限，以及本会话已存多少轮
+- 依赖版本：requests / openai / lark_oapi，缺哪个标 ❌
+- 配置体检：飞书凭证、主模型 key、档案有没有 key、`config.json` 权限是不是 600、能不能读到配置
+- 日志尾部约 500 行里的警告/错误条数，以及最后一条是什么
+
+排障第一步先问它，能省掉好几轮来回。
+
 ---
 
 ## 4. 目录结构
@@ -177,13 +206,20 @@ feishu-llm-bot/
 ├── config.example.json     # 配置模板（完整字段）
 ├── configs/                # 各厂商配置样例
 ├── app/                    # 扩展能力包
+│   ├── router.py           # 主路由：档位 / 搜索 / 链接直读 / 自检接入
+│   ├── webfetch.py         # 链接直读：抓网页正文
+│   └── health.py           # 运行时自检
 ├── docs/                   # README 用的界面图（SVG）
 ├── deploy/
+│   ├── conf.d/             # 守护配置放这儿（持久目录，重启不丢）
+│   │   ├── feishu-bot.conf
+│   │   └── feishu-lite.conf
 │   ├── supervisord.feishu-bot.v12.conf
 │   ├── supervisord.feishu-lite.conf
-│   └── recover.sh          # 容器重建后一键拉起
+│   └── recover.sh          # 容器重建后一键拉起（幂等）
 ├── scripts/
 │   ├── setup_config.py     # 交互生成 config.json
+│   ├── apply_extensions.py # 把链接直读 / 自检接进 router.py（幂等）
 │   ├── check_deploy.py     # 部署自检：凭证 / 权限 / 长连接
 │   └── regress_chat.py     # 对话质量回归
 ├── requirements.txt
@@ -210,7 +246,7 @@ feishu-llm-bot/
 | 部署自检（凭证 / 读群 / 收发文件 / 发消息 / 长连接） | `scripts/check_deploy.py` |
 | 完整配置模板 + 三家厂商样例 | `config.example.json`、`configs/` |
 | 容器化（自带中文字体，`data/` 挂载） | `Dockerfile`、`docker-compose.yml` |
-| 进程守护与崩溃恢复 | `deploy/`（supervisord ×2、`recover.sh`） |
+| 进程守护与崩溃恢复 | `deploy/`（supervisord ×2、`conf.d/`、`recover.sh`） |
 | 界面示意图 | `docs/` |
 
 代码这部分**不用再写一行**，缺的是下面三样。
@@ -287,6 +323,14 @@ pip 慢就换源：
 PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple bash install.sh
 ```
 
+老仓库拉下来发现 `router.py` 是旧的、没有链接直读和自检？跑一次补丁脚本（幂等，接过的会跳过）：
+
+```bash
+.venv/bin/python3 scripts/apply_extensions.py
+```
+
+`install.sh` 已经自动带上这一步，不用手动跑。
+
 ### 5.3 方式二：Docker
 
 机器上已经有 Docker，就用这个，省掉 Python 环境问题：
@@ -308,6 +352,7 @@ python3 -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python3 scripts/setup_config.py
+python3 scripts/apply_extensions.py
 python3 main.py
 ```
 
@@ -410,12 +455,25 @@ tail -30 bot.log           # 有没有 connected to wss，报的什么错
 `install.sh` 用的是 `nohup`，机器重启后不会自动起。要开机自启：
 
 ```bash
-sudo cp deploy/supervisord.feishu-bot.v12.conf /opt/gem/supervisord/feishu-bot.conf
-sudo supervisorctl -c /opt/gem/supervisord.conf reread
-sudo supervisorctl -c /opt/gem/supervisord.conf update
+bash deploy/recover.sh
 ```
 
-容器/机器被重置后这些配置会丢，`bash deploy/recover.sh` 一键装回。conf 里的 `directory` 要改成你实际 clone 的路径。
+它做三件事：把两版守护配置装进 `deploy/conf.d/`（仓库内的持久目录）、把 supervisord 的 include 永久指过去、再 reread + update 拉起来。
+
+**这里有个坑，值得单独说：`/opt/gem/supervisord/` 是临时目录**，容器一重启，里面的自定义 conf 就被重置了 —— 表现是飞书发消息没人回、进程凭空消失、`supervisorctl status` 报 `no such process`。所以守护配置必须放在仓库目录下，只有那里的文件活得比重启长。
+
+放好之后，容器重启时 supervisord 会自己读到 `deploy/conf.d/*.conf`，两个机器人自动起来。万一 `supervisord.conf` 本体也被镜像覆盖了，再跑一次 `bash deploy/recover.sh` 就修好，脚本是幂等的。
+
+conf 里的 `directory` 是绝对路径，clone 到别的位置记得改成实际路径。
+
+起来了怎么确认：
+
+```bash
+sudo supervisorctl -c /opt/gem/supervisord.conf status feishu-bot feishu-lite
+grep "connected to wss" bot.log | tail -1
+```
+
+冷启动时进程会卡在磁盘 IO 上一两分钟（`ps` 里状态是 `D`），别急着判定挂了；看到 `connected to wss` 才算连上。
 
 ---
 
@@ -434,6 +492,8 @@ sudo supervisorctl -c /opt/gem/supervisord.conf update
 | `features.search` | 联网搜索总开关 |
 | `features.memory` | 长期记忆（「记住：…」） |
 | `features.self_check` | 复杂题二次自查 |
+| `features.webfetch` | 链接直读：发网址直接抓正文，不当搜索词用 |
+| `features.webfetch_max_chars` | 单页正文上限，默认 6000 字 |
 | `features.vision` | 图片理解 |
 | `features.sheets` | 表格读写 |
 | `search.provider` | `bing_cn`（免密钥）/ `bocha` / `kimi_pro` |
@@ -482,6 +542,7 @@ sudo supervisorctl -c /opt/gem/supervisord.conf update
 - 多对话建立在飞书群上，需要 `im:chat` 写权限
 - 长连接模式下应用必须保持在线，进程挂了就收不到消息（用 supervisord 兜底）
 - 只支持飞书自建应用，不支持商店应用；不支持多租户，一套部署服务一个企业
+- 链接直读抓不到需要登录的页面和纯 JS 渲染的单页应用，这是抓取方式的边界，不是 bug
 
 ---
 
