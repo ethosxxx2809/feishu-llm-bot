@@ -557,4 +557,6 @@ grep "connected to wss" bot.log | tail -1
 
 ## License
 
-个人项目，未指定许可证。默认保留所有权利；如需复用请先联系。
+[MIT](LICENSE) © 2026 ethosxxx2809
+
+随便用、随便改、随便商用，保留版权声明即可。
