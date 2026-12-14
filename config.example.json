@@ -3,15 +3,68 @@
     "app_id": "cli_xxxxxxxxxxxxxxxx",
     "app_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   },
+
   "llm": {
     "provider": "deepseek",
     "base_url": "https://api.deepseek.com",
     "api_key": "sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     "model": "deepseek-chat",
     "system_prompt": "你是一个乐于助人的中文 AI 助手，回答简洁准确。",
-    "max_history_rounds": 10,
+    "max_history_rounds": 40,
+    "history_chars": 36000,
     "max_output_tokens": 2048,
     "temperature": 1.0,
     "timeout": 90
+  },
+
+  "llm_profiles": [
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-chat",
+      "api_keys": ["sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+      "tier": "paid",
+      "max_output_tokens": 2048,
+      "timeout": 90
+    },
+    {
+      "id": "kimi",
+      "label": "Kimi",
+      "base_url": "https://api.moonshot.cn/v1",
+      "model": "kimi-k3",
+      "api_keys": ["sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+      "tier": "paid",
+      "vision": true,
+      "vision_max_tokens": 8000,
+      "temperature": 1,
+      "timeout": 90
+    },
+    {
+      "id": "free",
+      "label": "免费池示例（没有就删掉，或保持 enabled:false）",
+      "base_url": "https://example.com/v1",
+      "model": "free-model",
+      "api_keys": [""],
+      "tier": "free",
+      "enabled": false
+    }
+  ],
+
+  "features": {
+    "models": true,
+    "search": false,
+    "memory": true,
+    "self_check": true,
+    "vision": true,
+    "sheets": true
+  },
+
+  "search": {
+    "provider": "bing_cn",
+    "rewrite": true,
+    "max_results": 5,
+    "kimi_api_key": "",
+    "bocha_api_key": ""
   }
 }

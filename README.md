@@ -1,10 +1,23 @@
 # 飞书大模型机器人 · feishu-llm-bot
 
-一个跑在飞书里的多模型 AI 助手：长连接收消息，模型层可插拔，带联网搜索、办公文档导出、表格与图表、多对话、可打断、自动清理。
+把**外部大模型 API** 接到**飞书**里的一个机器人。你在飞书发消息 → 你自己的机器收到 → 转发给模型厂商 → 拿到回答发回飞书。
 
-单进程，纯 Python，不依赖公网域名（用飞书长连接），一台 1 核 1G 的小机器就能跑。
+它本身**不含模型，也不训练模型**。模型能力来自你自己买的 API（DeepSeek、Kimi，或任何 OpenAI 兼容接口）。
 
-当前版本见 `VERSION`。
+## 它是三段拼起来的
+
+```
+飞书（入口）              你的机器（这个仓库）           模型厂商（大脑）
+建个自建应用        →     跑 main.py，长连接收消息   →   DeepSeek / Kimi / 中转站
+免费                     1 核 1G 够用，不要公网 IP      按 token 付费，钱花在这里
+```
+
+- **不用买服务器域名**：走飞书长连接（出站 WebSocket），不需要公网 IP、不需要备案、不用配回调地址
+- **不用显卡**：模型在厂商那边跑，这里只发 HTTP 请求
+- **要花钱的只有模型 API**：飞书自建应用免费；普通问答一次几分钱到几毛钱，看模型和长度
+- **消息经过你的机器**：内容先进你的服务器再转给厂商，敏感信息别往里发
+
+单进程，纯 Python。当前版本见 `VERSION`。
 
 ---
 
@@ -117,19 +130,24 @@
 
 ```
 feishu-llm-bot/
+├── install.sh              # 一键安装/启动/停止（推荐先看这个）
+├── Dockerfile              # 容器镜像
+├── docker-compose.yml      # docker compose up -d
 ├── bot.py                  # 内核（不建议改）
 ├── main.py                 # 扩展层入口
 ├── main_lite.py            # 轻量版入口（换配置，共用扩展层）
 ├── config.json             # 实际配置（含密钥，.gitignore）
 ├── config_lite.json        # 轻量版配置（含密钥，.gitignore）
-├── config.example.json     # 配置模板
+├── config.example.json     # 配置模板（完整字段）
 ├── configs/                # 各厂商配置样例
 ├── app/                    # 扩展能力包
 ├── deploy/
 │   ├── supervisord.feishu-bot.v12.conf
 │   ├── supervisord.feishu-lite.conf
 │   └── recover.sh          # 容器重建后一键拉起
-├── scripts/regress_chat.py # 回归脚本
+├── scripts/
+│   ├── setup_config.py     # 交互生成 config.json
+│   └── regress_chat.py     # 对话质量回归
 ├── requirements.txt
 ├── run.sh
 ├── VERSION
@@ -138,30 +156,95 @@ feishu-llm-bot/
 
 ---
 
-## 5. 快速开始
+## 5. 装起来
 
-### 5.1 飞书侧
+### 5.1 先准备三样东西
 
-1. 在[飞书开放平台](https://open.feishu.cn)创建「企业自建应用」，添加「机器人」能力
-2. **权限**（应用身份）：
-   - `im:message:send_as_bot` 以应用身份发消息
-   - `im:message.p2p_msg:readonly` 读单聊消息
-   - `im:message.group_at_msg:readonly` 读群 @ 消息
-   - `im:resource` 上传图片/文件
-   - `im:chat:readonly` 读群信息（要多对话建群则需要 `im:chat` 写权限）
-3. **事件**：订阅 `im.message.receive_v1`，订阅方式选「长连接」
-4. **发布**：创建版本并发布（可用范围仅自己时免审核）
-5. 拿到 App ID / App Secret
+| 要什么 | 从哪拿 | 花钱吗 |
+|---|---|---|
+| 一台常开的 Linux | 最便宜的云主机（1 核 1G 够）、旧笔记本、NAS、树莓派都行 | 服务器钱 |
+| 模型 API Key | DeepSeek 开放平台 / Kimi 开放平台 / 任意 OpenAI 兼容中转站 | 按 token 付费 |
+| 飞书应用的 App ID + Secret | 见 5.4，约 5 分钟 | 免费 |
 
-### 5.2 本地跑
+Windows 用 WSL2；macOS 能直接跑，但合盖就断，只适合试。
+
+### 5.2 方式一：一条命令（推荐）
 
 ```bash
-pip install -r requirements.txt
-cp config.example.json config.json   # 填入 feishu 凭证与模型 api_key
-python3 main.py                      # 或 python3 bot.py 跑最简内核
+git clone https://github.com/ethosxxx2809/feishu-llm-bot.git
+cd feishu-llm-bot
+bash install.sh
 ```
 
-### 5.3 常驻
+脚本做四件事：建 `.venv` → 装依赖 → 问你 5 个值写进 `config.json` → 后台起进程并检查是否连上飞书。
+
+看到 `✓ 长连接已建立`，就去飞书发「你好」。
+
+日常命令：
+
+```bash
+bash install.sh status    # 在不在跑
+bash install.sh logs      # 跟日志
+bash install.sh restart   # 改了代码
+bash install.sh stop
+```
+
+pip 慢就换源：
+
+```bash
+PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple bash install.sh
+```
+
+### 5.3 方式二：Docker
+
+机器上已经有 Docker，就用这个，省掉 Python 环境问题：
+
+```bash
+cp config.example.json config.json   # 先按 5.4 填好凭证和 key
+docker compose up -d
+docker compose logs -f
+```
+
+镜像自带中文字体（图表不变方框），`data/` 挂到宿主机，重启不丢记忆和用量。
+
+### 5.4 飞书那边怎么配（必做，约 5 分钟）
+
+1. 打开 [open.feishu.cn](https://open.feishu.cn) → 开发者后台 → **创建企业自建应用**，名字随便起
+2. 左侧「添加应用能力」→ 勾选 **机器人**
+3. 左侧「权限管理」→ 搜索并开通下面这些：
+
+| 权限 code | 用途 | 必需 |
+|---|---|---|
+| `im:message:send_as_bot` | 以机器人身份发消息 | 必需 |
+| `im:message.p2p_msg:readonly` | 读单聊消息 | 必需 |
+| `im:message.group_at_msg:readonly` | 读群里 @ 它的消息 | 必需 |
+| `im:resource` | 收发图片和文件 | 必需 |
+| `im:chat:readonly` | 读群信息 | 建议 |
+| `im:chat` | 建群、改群名（`/new` 多对话要用） | 可选 |
+
+4. 左侧「事件与回调」→ **事件配置** → 订阅方式选「**使用长连接接收事件**」→ 添加事件 `im.message.receive_v1`
+5. 左侧「版本管理与发布」→ 创建版本 → 申请发布。可用范围只选自己时**免审核**，立刻生效
+6. 左侧「凭证与基础信息」→ 复制 **App ID** 和 **App Secret**，填进 `config.json` 的 `feishu` 段
+
+> 长连接不用填「请求地址」。只要进程在跑，飞书就会把消息推过来。
+
+### 5.5 怎么算装好了
+
+飞书里搜到这个机器人（单聊，或拉进群 @ 它），发一句「你好」：
+
+- 回了 → 装完了
+- 没反应 → 按顺序查两下：
+
+```bash
+bash install.sh status     # 进程在不在
+tail -30 bot.log           # 有没有 connected to wss，报的什么错
+```
+
+最常见的三个原因：应用没发布、事件没订 `im.message.receive_v1`、权限没开通。
+
+### 5.6 让它一直活着
+
+`install.sh` 用的是 `nohup`，机器重启后不会自动起。要开机自启：
 
 ```bash
 sudo cp deploy/supervisord.feishu-bot.v12.conf /opt/gem/supervisord/feishu-bot.conf
@@ -169,28 +252,43 @@ sudo supervisorctl -c /opt/gem/supervisord.conf reread
 sudo supervisorctl -c /opt/gem/supervisord.conf update
 ```
 
-容器重建后配置会丢，`bash deploy/recover.sh` 一键装回。
+容器/机器被重置后这些配置会丢，`bash deploy/recover.sh` 一键装回。conf 里的 `directory` 要改成你实际 clone 的路径。
 
 ---
 
 ## 6. 配置说明
 
-`config.example.json` 是完整模板，主要字段：
+`config.example.json` 是完整模板。**只想跑起来，改 `feishu` 和 `llm` 两段就够**，其余保持默认。
 
 | 字段 | 说明 |
 |---|---|
-| `feishu.app_id / app_secret` | 飞书应用凭证 |
-| `llm` | 默认模型（单模型模式用） |
-| `llm_profiles[]` | 多模型档案：`id / label / base_url / model / api_keys / tier / vision` |
+| `feishu.app_id / app_secret` | 飞书应用凭证（必填） |
+| `llm` | 默认模型，也是单模型模式的全部配置 |
+| `llm_profiles[]` | 多模型档案，控制台和在 `/model` 里能切的那些 |
 | `llm.max_history_rounds` | 保留轮数，默认 40 |
-| `llm.history_chars` | 历史字符上限，超出压缩 |
-| `features.search` | 联网搜索开关 |
+| `llm.history_chars` | 历史字符上限，超出按字符压缩 |
 | `features.models` | 多模型路由开关 |
-| `features.memory` | 长期记忆开关 |
-| `search.provider` | `bocha` / `kimi` |
-| `search.rewrite` | 是否先改写检索词 |
+| `features.search` | 联网搜索总开关 |
+| `features.memory` | 长期记忆（「记住：…」） |
+| `features.self_check` | 复杂题二次自查 |
+| `features.vision` | 图片理解 |
+| `features.sheets` | 表格读写 |
+| `search.provider` | `bing_cn`（免密钥）/ `bocha` / `kimi_pro` |
+| `search.rewrite` | 是否先把口语改写成检索词 |
+
+档案（`llm_profiles[]` 的一项）里值得注意的字段：
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 档案标识，`deepseek` / `kimi` 会被协同模式优先选中 |
+| `api_keys[]` | 可以填多把，主 key 失败自动换下一把 |
+| `tier` | `free` 的档位失败会自动降级到 `kimi` 档，并在回答前注明 |
+| `vision` | `true` 才会被图片理解使用（纯文本模型硬发图只会瞎编，代码里直接拒答） |
+| `enabled` | `false` 等于临时下线这个档案 |
 
 配置**热加载**：改 `config.json` 后不用重启（改代码才需要）。
+
+费用怎么算：`tier: paid` 的档案按用量计费，`tier: free` 的不扣费但有速率限制；控制台里用 🆓 / 💰 标出来了。
 
 ---
 
@@ -215,10 +313,12 @@ sudo supervisorctl -c /opt/gem/supervisord.conf update
 
 ## 8. 已知限制
 
+- 模型能力完全取决于你接的那家 API：key 欠费、被限流、中转站挂了，机器人只能回错误
 - 非流式请求（部分中转站回退路径）打断要等请求返回，最长约 20 秒
 - 协同模式吃资源，写长文时建议用单模型
 - 多对话建立在飞书群上，需要 `im:chat` 写权限
 - 长连接模式下应用必须保持在线，进程挂了就收不到消息（用 supervisord 兜底）
+- 只支持飞书自建应用，不支持商店应用；不支持多租户，一套部署服务一个企业
 
 ---
 
