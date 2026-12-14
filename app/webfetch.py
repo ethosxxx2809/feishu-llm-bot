@@ -10,6 +10,7 @@
 import html
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 
@@ -106,13 +107,13 @@ def _pick_container(page: str) -> str:
     return page
 
 
-def fetch(url: str, max_chars: int = 6000) -> dict:
+def fetch(url: str, max_chars: int = 6000, timeout: int = 0) -> dict:
     """抓一个页面。返回 {url, title, text} 或 {url, error}。"""
     try:
         with requests.get(
             url,
             headers={"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9"},
-            timeout=TIMEOUT,
+            timeout=timeout or TIMEOUT,
             stream=True,
             allow_redirects=True,
         ) as r:
@@ -174,6 +175,17 @@ def fetch_all(urls: list, max_chars: int = 6000) -> list:
                 docs.append(fu.result(timeout=TIMEOUT + 5))
             except Exception as exc:
                 docs.append({"url": "", "error": f"抓取超时（{exc.__class__.__name__}）"})
+    # 网络抖动很常见：失败的补一次，超时缩到 5 秒，别让用户干等
+    for i, d in enumerate(docs):
+        if not d.get("text") and d.get("url"):
+            time.sleep(0.4)
+            again = fetch(d["url"], max_chars, 5)
+            if again.get("text"):
+                docs[i] = again
+                log.info("链接直读：重试成功 %s", d["url"])
+            else:
+                log.warning("链接直读失败：%s → %s", d["url"], again.get("error"))
+
     ok = [d for d in docs if d.get("text")]
     log.info("链接直读：%d/%d 成功", len(ok), len(docs))
     return docs
