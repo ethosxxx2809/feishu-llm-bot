@@ -4,7 +4,7 @@
 
 为什么用脚本而不是直接改好：
     router.py 是项目里最大的文件（近 900 行），整份替换容易覆盖掉别人本地
-    改过的版本。这里只做两处精确插入，重复执行无副作用。
+    改过的版本。这里只做三处精确改动，重复执行无副作用。
 
 用法：
     python3 scripts/apply_extensions.py           # 打补丁
@@ -23,9 +23,12 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTER = os.path.join(ROOT, "app", "router.py")
 
+MARK_LINK = "        # 链接直读："
+MARK_HEALTH = "        # 自检："
 ANCHOR = "        # 联网开关只听会话设置，任何模式都不替用户关"
 
 WEBFETCH = '''        # 链接直读：消息里带网址就先抓正文（只在开 features.webfetch 的配置生效）
+        link_only = False
         if feats.get("webfetch"):
             try:
                 urls = webfetch.extract_urls(_last_user(payload))
@@ -39,6 +42,10 @@ WEBFETCH = '''        # 链接直读：消息里带网址就先抓正文（只�
                             head + [{"role": "system", "content": block}] + mw[len(head):]
                         )
                         log.info("链接直读：%d 个网址已处理", len(urls))
+                        rest = _last_user(payload)
+                        for u in urls:
+                            rest = rest.replace(u, "")
+                        link_only = len(rest.strip()) < 10
             except Exception as exc:  # 抓取挂了照常回答
                 log.warning("链接直读失败，按原文继续: %s", exc)
 
@@ -59,6 +66,11 @@ HEALTH = '''        # 自检：问"你什么状态/缺什么"就把实测数据�
 
 '''
 
+OLD_SEARCH = '        search_on = bool(chat_id and feats.get("search") and store.get(chat_id)["search"])'
+NEW_SEARCH = '''        search_on = bool(
+            chat_id and feats.get("search") and store.get(chat_id)["search"] and not link_only
+        )'''
+
 _IMPORT_RE = re.compile(r"^from \. import ([a-z_, ]+)$", re.M)
 
 
@@ -71,6 +83,15 @@ def _fix_import(src: str) -> str:
         return "from . import " + ", ".join(sorted(set(names)))
 
     return _IMPORT_RE.sub(repl, src, count=1)
+
+
+def _strip_link_block(src: str) -> str:
+    """把旧的链接直读块（没有 link_only 的那版）摘掉，等着重插。"""
+    if MARK_LINK not in src:
+        return src
+    i = src.index(MARK_LINK)
+    j = src.index(MARK_HEALTH, i) if MARK_HEALTH in src[i:] else src.index(ANCHOR, i)
+    return src[:i] + src[j:]
 
 
 def main() -> int:
@@ -88,6 +109,10 @@ def main() -> int:
 
     src = _fix_import(src)
 
+    # 老版本接入（没有 link_only）先摘掉，按新版本重插
+    if "link_only = False" not in src:
+        src = _strip_link_block(src)
+
     if "webfetch.extract_urls" not in src or "health.looks_like_ask" not in src:
         if ANCHOR not in src:
             print("找不到插入点：router.py 结构可能已变，请手动接入", file=sys.stderr)
@@ -99,11 +124,18 @@ def main() -> int:
             block += HEALTH
         src = src.replace(ANCHOR, block + ANCHOR, 1)
 
+    # 纯链接消息别再拿 URL 去联网检索：5 条无关结果会盖掉刚抓到的正文
+    if OLD_SEARCH in src:
+        src = src.replace(OLD_SEARCH, NEW_SEARCH, 1)
+
     if src != orig:
         try:
             compile(src, ROUTER, "exec")
         except SyntaxError as exc:
             print(f"改完语法不过，已放弃写入：{exc}", file=sys.stderr)
+            return 1
+        if "link_only = False" in src and "not link_only" not in src:
+            print("link_only 定义了但没在联网判断里用上，已放弃写入", file=sys.stderr)
             return 1
 
     if src == orig:
