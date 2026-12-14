@@ -1,8 +1,34 @@
 # 飞书大模型机器人 · feishu-llm-bot
 
+## 先说清楚这是什么
+
 把**外部大模型 API** 接到**飞书**里的一个机器人。你在飞书发消息 → 你自己的机器收到 → 转发给模型厂商 → 拿到回答发回飞书。
 
-它本身**不含模型，也不训练模型**。模型能力来自你自己买的 API（DeepSeek、Kimi，或任何 OpenAI 兼容接口）。
+它本身**不含模型，也不训练模型**，模型能力来自你自己买的 API（DeepSeek、Kimi，或任何 OpenAI 兼容接口）。
+
+**它天生是为飞书做的。** 长连接收消息、卡片按钮、群即对话、@ 触发、文件回传——这些都是照着飞书的机制写的。换到微信、钉钉、Slack 要重写整个接入层，不是改个配置的事。
+
+**适合：**
+
+- 在飞书里要一个能查资料、写文档、出表格和 PPT 的助手
+- 公司本来就用飞书，想加一个不占公网入口的 AI 入口
+- 想自己掌控模型选择和数据流向（消息先过自己的机器）
+
+**不太适合：**
+
+- 想开箱即用的：要先建飞书应用、先买模型 API
+- 几十上百人同时用的：单进程，没做多租户，也没做过并发压测
+- 完全不想碰命令行的
+
+## 跑在哪
+
+| 部署位置 | 情况 |
+|---|---|
+| **Linux 云主机** | 作者长期这么跑，**推荐**。1 核 1G 够，不需要公网 IP |
+| Docker（任意装了 Docker 的机器） | 给了镜像，环境一致；没在 Windows 容器上验证过 |
+| 自己的电脑（Windows / macOS / Linux） | **理论可行，作者没实测**。代码没写死云环境，Python 3.9+ 能跑；但电脑合盖、休眠、关机就断线，飞书那边就收不到消息 |
+
+**关于本地部署**：这套东西不是只能在云上跑，也没绑任何一家云。但作者自己**只在 Linux 云主机上长期跑过**，个人电脑上没试过，所以不敢保证开箱即用——真要在本机跑，按第 5 节的方式三走，出问题得自己调。
 
 ## 它是三段拼起来的
 
@@ -164,7 +190,7 @@ feishu-llm-bot/
 |---|---|---|
 | 一台常开的 Linux | 最便宜的云主机（1 核 1G 够）、旧笔记本、NAS、树莓派都行 | 服务器钱 |
 | 模型 API Key | DeepSeek 开放平台 / Kimi 开放平台 / 任意 OpenAI 兼容中转站 | 按 token 付费 |
-| 飞书应用的 App ID + Secret | 见 5.4，约 5 分钟 | 免费 |
+| 飞书应用的 App ID + Secret | 见 5.5，约 5 分钟 | 免费 |
 
 Windows 用 WSL2；macOS 能直接跑，但合盖就断，只适合试。
 
@@ -200,14 +226,32 @@ PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple bash install.sh
 机器上已经有 Docker，就用这个，省掉 Python 环境问题：
 
 ```bash
-cp config.example.json config.json   # 先按 5.4 填好凭证和 key
+cp config.example.json config.json   # 先按 5.5 填好凭证和 key
 docker compose up -d
 docker compose logs -f
 ```
 
 镜像自带中文字体（图表不变方框），`data/` 挂到宿主机，重启不丢记忆和用量。
 
-### 5.4 飞书那边怎么配（必做，约 5 分钟）
+### 5.4 方式三：先在自己电脑上试（不常驻）
+
+只想看看它长什么样，不想先买机器：
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python3 scripts/setup_config.py
+python3 main.py
+```
+
+`Ctrl+C` 停。
+
+这条路线**作者没实测过**（他只跑过 Linux 云主机），而且电脑休眠、关机就断线，只适合验证，不适合日常挂机。Windows 建议用 WSL2 走方式一。
+
+飞书那边照样要按 5.5 配好，否则收不到消息。
+
+### 5.5 飞书那边怎么配（必做，约 5 分钟）
 
 1. 打开 [open.feishu.cn](https://open.feishu.cn) → 开发者后台 → **创建企业自建应用**，名字随便起
 2. 左侧「添加应用能力」→ 勾选 **机器人**
@@ -228,7 +272,7 @@ docker compose logs -f
 
 > 长连接不用填「请求地址」。只要进程在跑，飞书就会把消息推过来。
 
-### 5.5 怎么算装好了
+### 5.6 怎么算装好了
 
 飞书里搜到这个机器人（单聊，或拉进群 @ 它），发一句「你好」：
 
@@ -242,7 +286,7 @@ tail -30 bot.log           # 有没有 connected to wss，报的什么错
 
 最常见的三个原因：应用没发布、事件没订 `im.message.receive_v1`、权限没开通。
 
-### 5.6 让它一直活着
+### 5.7 让它一直活着
 
 `install.sh` 用的是 `nohup`，机器重启后不会自动起。要开机自启：
 
