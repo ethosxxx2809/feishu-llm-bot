@@ -1,0 +1,20 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.pyc
+
+# 密钥与运行产物不进镜像，运行时靠 volume 挂进来
+config.json
+config_lite.json
+configs/config.local*.json
+data
+*.log
+HANDOFF.md
+
+# 文档与部署脚本不需要进镜像
+README.md
+CHANGELOG.md
+deploy
+scripts/regress_chat.py
