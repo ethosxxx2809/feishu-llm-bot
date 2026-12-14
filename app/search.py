@@ -16,6 +16,7 @@ import html
 import json
 import logging
 import re
+from datetime import date
 
 import requests
 from openai import OpenAI
@@ -155,7 +156,7 @@ def rewrite_query(query: str) -> str:
             "把用户的问题改写成适合搜索引擎的中文查询词。\n"
             "要求：保留专有名词、地名、机构名；时效性问题补上具体年月；"
             "去掉“今天”“最新”这类口语和时间模糊词；只输出查询词本身，不要解释、不要引号。\n"
-            "问题：" + query
+            f"今天是 {date.today().isoformat()}。\n\n问题：" + query
         )
         resp = client.chat.completions.create(
             model=llm.get("model"),
