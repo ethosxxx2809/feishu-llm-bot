@@ -1,0 +1,32 @@
+# 真实配置与密钥
+config.json
+config_lite.json
+configs/config.local*.json
+.env
+.env.*
+
+# 日志（含聊天内容）
+bot.log
+bot_lite.log
+*.log
+
+# 运行数据与备份
+data/
+backups/
+releases/
+*.bak*
+*.bak_*
+*.old
+*.backup
+__pycache__/
+*.pyc
+.learnings/
+.venv/
+venv/
+
+# 内部文档
+HANDOFF.md
+RESEARCH_LOG.md
+USER_UX_PROFILE.md
+PENDING_USER_ITEMS.md
+CRON_STATE.json

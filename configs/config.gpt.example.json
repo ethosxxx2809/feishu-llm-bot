@@ -1,0 +1,17 @@
+{
+  "feishu": {
+    "app_id": "cli_xxxxxxxxxxxxxxxx",
+    "app_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "llm": {
+    "provider": "openai",
+    "base_url": "https://api.openai.com/v1",
+    "api_key": "sk-在此填入 OpenAI 密钥；若用中转站，只需把 base_url 换成中转站地址",
+    "model": "gpt-4o-mini",
+    "system_prompt": "You are a helpful assistant. Please answer in Chinese, concisely.",
+    "max_history_rounds": 10,
+    "max_output_tokens": 2048,
+    "temperature": 0.7,
+    "timeout": 90
+  }
+}

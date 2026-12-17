@@ -1,0 +1,97 @@
+{
+  "feishu": {
+    "app_id": "cli_xxxxxxxxxxxxxxxx",
+    "app_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "llm": {
+    "provider": "deepseek",
+    "base_url": "https://api.deepseek.com",
+    "api_key": "sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "model": "deepseek-chat",
+    "system_prompt": "你是一个乐于助人的中文 AI 助手，回答简洁准确。",
+    "max_history_rounds": 40,
+    "history_chars": 36000,
+    "max_output_tokens": 2048,
+    "temperature": 1.0,
+    "timeout": 90
+  },
+  "llm_profiles": [
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-chat",
+      "api_keys": [
+        "sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "tier": "paid",
+      "max_output_tokens": 2048,
+      "timeout": 90
+    },
+    {
+      "id": "kimi",
+      "label": "Kimi",
+      "base_url": "https://api.moonshot.cn/v1",
+      "model": "kimi-k3",
+      "api_keys": [
+        "sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "tier": "paid",
+      "vision": true,
+      "vision_max_tokens": 8000,
+      "temperature": 1,
+      "timeout": 90
+    },
+    {
+      "id": "free",
+      "label": "免费池示例（没有就删掉，或保持 enabled:false）",
+      "base_url": "https://example.com/v1",
+      "model": "free-model",
+      "api_keys": [
+        ""
+      ],
+      "tier": "free",
+      "enabled": false
+    }
+  ],
+  "features": {
+    "models": true,
+    "search": false,
+    "memory": true,
+    "self_check": true,
+    "vision": true,
+    "sheets": true,
+    "webfetch": true,
+    "webfetch_max_chars": 6000
+  },
+  "search": {
+    "provider": "bing_cn",
+    "rewrite": true,
+    "max_results": 5,
+    "kimi_api_key": "",
+    "bocha_api_key": ""
+  },
+  "image": {
+    "enabled": true,
+    "provider": "auto",
+    "size": 1024,
+    "timeout": 120,
+    "min_interval": 20,
+    "crop_watermark": true,
+    "pollinations": {
+      "base": "https://image.pollinations.ai/prompt/",
+      "model": "flux"
+    },
+    "ark": {
+      "base": "https://ark.cn-beijing.volces.com/api/v3",
+      "model": "doubao-seedream-5-0-flash-260915",
+      "api_key": ""
+    },
+    "zhipu": {
+      "base": "https://open.bigmodel.cn/api/paas/v4",
+      "model": "cogview-3-flash",
+      "size": "1024x1024",
+      "api_key": ""
+    }
+  }
+}

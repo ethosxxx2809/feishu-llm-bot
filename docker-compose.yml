@@ -1,0 +1,18 @@
+services:
+  bot:
+    build: .
+    container_name: feishu-llm-bot
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      BOT_CONFIG: /app/config.json
+    volumes:
+      # 配置文件放宿主机，改完热加载，不用重建镜像
+      - ./config.json:/app/config.json
+      # SQLite（会话设置、用量、长期记忆）要持久化，否则重启就丢
+      - ./data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
